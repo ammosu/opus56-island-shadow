@@ -1,0 +1,32 @@
+// 從巨像身上漏下來的水：每個出水口一片朝鏡頭的水簾，跟著骨頭走，跑得快時往後拖；落點有水霧與水花
+import * as THREE from 'three';
+import { V, clamp } from './rig.js'; import { U, worldMat } from '../render/glsl.js';
+const ROW = 18;
+const VS = /* glsl */`in vec4 aP,aO,aD;out vec4 vU;out vec3 vW;out float vS;void main(){float t=position.y,q=t*aD.x;vec3 v=aO.xyz,g=vec3(aD.y,0.,aD.z);vec3 P=aP.xyz+v*q+vec3(0.,-4.905*q*q,0.)+g*q*q;vec3 T=normalize(vec3(0.,-3.-9.81*q,0.)+2.*g*q);float w=aP.w*(1.+.55*t);P+=vec3(nz(vec2(aD.w,(uTime-q)*.35)).r-.5,0.,nz(vec2(aD.w+.4,(uTime-q)*.35)).g-.5)*t*.7;vec3 S=normalize(cross(T,uCam-P)+vec3(1e-4,0.,0.));P+=S*position.x*w*.5;vU=vec4(position.x,q,aD.w,t);vS=aO.w;vW=P;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);}`;
+// 水的花紋跟著水走：座標用「這滴水什麼時候離開出水口」，所以越往下拉得越長
+const FS = /* glsl */`in vec4 vU;in vec3 vW;in float vS;void main(){float x=vU.x,em=uTime-vU.y,sd=vU.z*7.,t=vU.w;float a=nz(vec2(x*.38+sd,em*.42)).r,b=nz(vec2(x*1.15+sd*1.7,em*1.5)).g,c=nz(vec2(x*2.7+sd,em*3.1)).b,e_=nz(vec2(sd,em*.8)).r;
+  /* 邊緣跟著水花擺，越往下散得越開；中間是一股一股的，不是一整片布 */float wd=mix(.72,1.05,t)*(.78+.5*e_),ed=1.-smoothstep(wd*.35,wd,abs(x+(a-.5)*.5)+(b-.5)*.45);float d=a*.42+b*.36+c*.22,th=mix(.20,.36,t);float k=smoothstep(th,th+.24,d*(.72+.45*vS))*ed*smoothstep(0.,.04,t)*mix(1.,.5,smoothstep(.8,1.,t))*sat(vS*1.3);if(k<.012)discard;
+  vec3 r=normalize(vW-uCam);float dist=distance(vW,uCam),mu=max(dot(r,uSunDir),0.),sh=farShade(vW)*csm(vW,vec3(0.,1.,0.),dist);vec3 col=vec3(.74,.83,.88)*(ambient(vec3(0.,1.,0.))*1.05+uSunCol*sh*(.12+.30*pow(mu,6.))*mix(.6,1.25,c));oC=vec4(aerial(col,vW),k*mix(.70,.92,d)*mix(.12,1.,smoothstep(2.,6.5,dist)));/* 貼著鏡頭掃過時不擋視線 */}`;
+// 踩進水裡翻起來的水冠：一圈往外、往上再落下的水幕，上緣高低不齊，落下時破成洞
+const NC = 12, CS = 44, CR = 6;
+const CV = /* glsl */`in vec4 iC,iK;out vec4 vU;out vec3 vW;void main(){float T=.50+.42*iK.x,q=clamp((uTime-iC.w)/T,0.,1.),a=position.x*6.2831853,h=position.y;vec2 d=vec2(cos(a),sin(a));float j=nz(vec2(position.x*2.+iK.z,.13)).r*.55+nz(vec2(position.x*7.+iK.z,.61)).g*.45;
+  float fw=.75+.45*dot(d,iK.yw);float H=2.7*iK.x*(.35+1.25*j)*fw*4.*q*(1.-q),R=1.15+(1.1+1.5*iK.x)*pow(q,.7)*(.45+.55*h)+.35*h*h*q;vec3 P=iC.xyz+vec3(d.x*R,H*h,d.y*R);vU=vec4(position.x,h,q,j);vW=P;gl_Position=q>=1.||iK.x<=0.?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(P,1.);}`;
+const CF = /* glsl */`in vec4 vU;in vec3 vW;void main(){float q=vU.z,h=vU.y;float a=nz(vec2(vU.x*9.,h*.55-q*.9+vU.w)).r,b=nz(vec2(vU.x*23.,h*1.3-q*1.6)).g;float d=a*.55+b*.45,th=mix(.16,.62,q*q)+.26*h*h;float k=smoothstep(th,th+.16,d)*(1.-smoothstep(.72,1.,q))*smoothstep(0.,.05,q)*(1.-smoothstep(.86,1.,h))*smoothstep(-.02,.16,h);if(k<.012)discard;
+  vec3 r=normalize(vW-uCam);float dist=distance(vW,uCam),mu=max(dot(r,uSunDir),0.),sh=farShade(vW)*csm(vW,vec3(0.,1.,0.),dist);vec3 col=vec3(.76,.85,.90)*(ambient(vec3(0.,1.,0.))*1.1+uSunCol*sh*(.15+.30*pow(mu,6.))*mix(.6,1.3,b));oC=vec4(aerial(col,vW),k*mix(.45,.85,d));}`;
+export class Falls {
+  constructor(rig, group) {
+    this.rig = rig; const L = this.L = rig.spouts || [], g = new THREE.InstancedBufferGeometry(), p = [], ix = []; if (!L.length) return; for (let i = 0; i <= ROW; i++) { const t = (i / ROW) ** .7; p.push(-1, t, 0, 1, t, 0); if (i) { const a = i * 2; ix.push(a - 2, a - 1, a, a - 1, a + 1, a); } }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); for (const n of ['aP', 'aO', 'aD']) g.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(L.length * 4), 4).setUsage(THREE.DynamicDrawUsage)); g.instanceCount = L.length;
+    this.m = new THREE.Mesh(g, worldMat({ vs: VS, fs: FS, side: THREE.DoubleSide, transparent: true, depthWrite: false })); this.m.frustumCulled = false; this.m.renderOrder = 955 /* 湖面是 950，要畫在它之後 */; group.add(this.m); this.a = 0;
+    { const h = new THREE.InstancedBufferGeometry(), v = [], x = []; for (let j = 0; j <= CR; j++) for (let i = 0; i <= CS; i++) { v.push(i / CS, j / CR, 0); if (j && i) { const a = j * (CS + 1) + i; x.push(a - CS - 2, a - CS - 1, a - 1, a - CS - 1, a, a - 1); } } h.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); h.setIndex(x); for (const n of ['iC', 'iK']) h.setAttribute(n, new THREE.InstancedBufferAttribute(new Float32Array(NC * 4), 4).setUsage(THREE.DynamicDrawUsage)); h.instanceCount = NC; this.cm = new THREE.Mesh(h, worldMat({ vs: CV, fs: CF, side: THREE.DoubleSide, transparent: true, depthWrite: false })); this.cm.frustumCulled = false; this.cm.renderOrder = 956; group.add(this.cm); this.ci = 0; }
+  }
+  // 在 (x,z) 的水面翻起一圈水冠；k＝力道，(dx,dz)＝往哪邊潑得高
+  crown(x, y, z, k, dx = 0, dz = 0) { if (!this.cm) return; const G = this.cm.geometry.attributes, i = this.ci = (this.ci + 1) % NC; G.iC.setXYZW(i, x, y - .05, z, U.uTime.value); G.iK.setXYZW(i, k, dx, Math.random() * 9, dz); G.iC.needsUpdate = G.iK.needsUpdate = true; this.ct = U.uTime.value; }
+  // k：水量（倒下之後慢慢停）；fx：粒子；wake：落在水面上的漣漪
+  update(dt, cam, fx, data) {
+    const c = this.rig, L = this.L; if (!L.length) return; const far = Math.hypot(c.x - cam.position.x, c.z - cam.position.z); this.m.visible = far < 700; if (!this.m.visible) return; const dry = c.dead ? clamp(1 - (c.dieT - 3) / 11, 0, 1) : 1, G = this.m.geometry.attributes, vx = Math.sin(c.yaw) * c.spd, vz = -Math.cos(c.yaw) * c.spd; if (dt > 0) this.a += dt * (far < 90 ? 34 : far < 200 ? 12 : 0) * dry; let em = 0; if (this.a >= 1) { em = Math.floor(this.a); this.a -= em; }
+    L.forEach((s, i) => { const P = (s._p ??= V()).copy(s.p).applyMatrix4(s.b.m), o = (s._o ??= V()).copy(s.o).transformDirection(s.b.m).multiplyScalar(s.v), wl = data.water(P.x, P.z), y = Math.max(data.height(P.x, P.z), wl), h = Math.max(.05, P.y - y), T = (o.y + Math.sqrt(o.y * o.y + 19.62 * h)) / 9.81, k = s.k * dry * (1 + .5 * (c.shake || 0)); G.aP.setXYZW(i, P.x, P.y, P.z, s.w); G.aO.setXYZW(i, o.x, o.y, o.z, k); G.aD.setXYZW(i, h < .3 ? 0 : T, -vx * .22, -vz * .22, (i * .37) % 1);
+      if (h > .3 && k > .1) for (let j = 0; j < em; j++) { if (Math.random() > .35 * s.w * k) continue; const R = Math.random, x = P.x + (o.x - vx * .22 * T) * T + (R() - .5) * s.w * 1.4, z = P.z + (o.z - vz * .22 * T) * T + (R() - .5) * s.w * 1.4, a = R() * 6.283, sp = .6 + R() * 1.6; if (R() < .45) fx.spawn(x, y + .15, z, Math.cos(a) * sp + vx * .2, .5 + R() * .8, Math.sin(a) * sp + vz * .2, .7 + R() * .8, .35 + R() * .5, 5, .85, .92, 1, .10, 2.4); else fx.spawn(x, y + .05, z, Math.cos(a) * sp, 1.2 + R() * 2.2, Math.sin(a) * sp, .3 + R() * .4, .025 + R() * .05, 4, 1, 1, 1, .7, 1); } });
+    G.aP.needsUpdate = G.aO.needsUpdate = G.aD.needsUpdate = true;
+  }
+}

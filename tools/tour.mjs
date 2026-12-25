@@ -1,0 +1,6 @@
+// 整輪從標題騎到結局的連續畫面（含介面）：node tools/tour.mjs <標籤> [張數] [寬x高] [網址參數]　→ shots/<標籤>_tour.jpg，單張 out/tour_<標籤>_<n>.jpg；同時記下每張的時刻、速度、離地、幀內最暗最亮
+import { open } from './lib.mjs'; import { execFileSync } from 'node:child_process'; import fs from 'node:fs';
+const [tag = 'cur', N = '30', size = '1280x720', extra = ''] = process.argv.slice(2), [w, h] = size.split('x').map(Number), n = +N;
+const { b, p, errs } = await open('?manual=1&autoplay=1&flow=1' + extra, w, h), fs0 = [], total = 1110, gap = total / n; let i = 0, next = 3, fin = 0;
+try { for (let g = 0; g < 1400 && i < n + 12; g++) { const s = await p.evaluate(d => __game.step(d), 1); if (s.state === 'finale' && !fin) { fin = 1; next = s.t + 5; } if (s.t >= next) { const f = `out/tour_${tag}_${String(i).padStart(2, '0')}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 86 }); fs0.push(f); console.log(i, JSON.stringify(s)); i++; next = s.t + (fin ? 5 : gap); } if (fin && s.state === 'ride') break; } } finally { await b.close(); }
+execFileSync('python3', ['tools/sheet.py', `shots/${tag}_tour.jpg`, ...fs0], { env: { ...process.env, CELL: w > h ? '384x216' : '195x422', COLS: w > h ? '5' : '10' } }); console.log(fs0.length, '張，console 錯誤', errs.length);

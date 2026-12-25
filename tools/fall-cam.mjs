@@ -1,0 +1,8 @@
+// 倒下時從遊戲鏡頭看：自動遊玩打到倒下，連拍 12 格：node tools/fall-cam.mjs 標籤 1|2（第幾戰）　→ shots/<標籤>_fallcam<戰>.jpg（約 15 秒，兩戰可同時跑）
+import { open } from './lib.mjs'; import { execFileSync } from 'node:child_process'; const [lab = 'x', n = '2'] = process.argv.slice(2), { b, p, errs } = await open('?manual=1&autoplay=1&flow=1', 960, 540); let i = 0;
+try { await p.exposeFunction('_s', () => p.screenshot({ path: `out/fallcam_${lab}_${n}_${i++}.jpg`, type: 'jpeg', quality: 90 })); console.log(await p.evaluate(async two => { const g = __game.game, Q = g.quest; let k = 7919; Math.random = () => { k = k + 0x6D2B79F5 | 0; let t = Math.imul(k ^ k >>> 15, 1 | k); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; g.state = 'ride'; g.reset(); g.auto = true; if (two) { Q.load(1); Q.ch = 1; Q.phase = 'travel'; g.phys.reset(-560, -560, -2.2, 6); g.cam.snap(); } const c = Q.col, out = []; let s = 0; const T = [.4, 2, 3.6, 5.2, 6.8, 8.6, 9.8, 11.6, 14, 16, 18, 21]; for (let i = 0; i < 60 * 600 && s < 12; i++) { g.update(1 / 60); if (c.dead && (c.dieT > T[s] || Q.pt + 18 > T[s] && Q.phase === 'after')) { for (let j = 0; j < 4; j++) g.draw(j ? 0 : 1 / 60); await _s(); out.push(`${T[s]}s ${Q.man.on ? '在身上' : '在地上'} 鏡頭距 ${g.cam.fcd.toFixed(1)}`); s++; } if (i % 3000 === 0) await new Promise(r => setTimeout(r)); } return out.join('｜'); }, n === '2')); console.log('錯誤', errs.length); } finally { await b.close(); }
+execFileSync('python3', ['-c', `
+from PIL import Image
+W=Image.new('RGB',(1920,810))
+for i in range(12): W.paste(Image.open('out/fallcam_${lab}_${n}_%d.jpg'%i).resize((480,270),Image.LANCZOS),(i%4*480,i//4*270))
+W.save('shots/${lab}_fallcam${n}.jpg',quality=88)`]);

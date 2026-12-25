@@ -1,0 +1,4 @@
+// 雕形各部件耗時與頂點數（Node 直接跑，不開瀏覽器）：node tools/sculpt-time.mjs [部件]
+const only = process.argv[2]; const G = await import('../src/bike/gear.js'); const C = { pack: 1, pack2: 2, pack3: 3, strap: 4 };
+for (const [n, f] of [['glove', () => G.glove(1)], ['shoe', () => G.shoe(1)], ['head', G.head], ['glasses', G.glasses], ['helmet', G.helmet], ['pack', () => G.pack(C)]]) { if (only && only !== n) continue; const t = performance.now(); const g = f(); console.log(n, (performance.now() - t).toFixed(0) + ' ms', g.attributes.position.count, '頂點'); }
+if (!only || only === 'body') { const { Rig } = await import('../src/bike/model.js'); const t = performance.now(); const r = new Rig(); console.log('整組 Rig（含上面快取）', (performance.now() - t).toFixed(0) + ' ms', '身體頂點', r.body.core.geometry.attributes.position.count); }

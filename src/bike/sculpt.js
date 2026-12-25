@@ -1,0 +1,24 @@
+// 用距離場雕形：圓錐骨、橢圓、平滑聯集 → surface nets 網格。衣服、身體、鞋、手套、安全帽共用
+import * as THREE from 'three';
+import { sat, lerp } from '../core/noise.js';
+export const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
+export const smax = (a, b, k) => -smin(-a, -b, k);
+// 圓錐骨 a→b
+export const cap = (a, b, ra, rb = ra) => { const ax = a.x, ay = a.y, az = a.z, dx = b.x - ax, dy = b.y - ay, dz = b.z - az, L = dx * dx + dy * dy + dz * dz || 1e-9; return (x, y, z) => { const px = x - ax, py = y - ay, pz = z - az, t = sat((px * dx + py * dy + pz * dz) / L), qx = px - dx * t, qy = py - dy * t, qz = pz - dz * t; return Math.sqrt(qx * qx + qy * qy + qz * qz) - (ra + (rb - ra) * t); }; };
+export const ell = (c, r) => { const m = Math.min(r.x, r.y, r.z); return (x, y, z) => { const a = (x - c.x) / r.x, b = (y - c.y) / r.y, d = (z - c.z) / r.z; return (Math.sqrt(a * a + b * b + d * d) - 1) * m; }; };
+// 橢圓截面的管：X、Z 為截面軸，w/d 為兩端半寬與半深
+export const tub = (a, b, X, Z, w0, d0, w1, d1) => { const D = b.clone().sub(a), L = D.lengthSq(), Y = D.clone().normalize(); return (x, y, z) => { const px = x - a.x, py = y - a.y, pz = z - a.z, t = sat((px * D.x + py * D.y + pz * D.z) / L), qx = px - D.x * t, qy = py - D.y * t, qz = pz - D.z * t, w = w0 + (w1 - w0) * t, d = d0 + (d1 - d0) * t, m = Math.min(w, d); const u = (qx * X.x + qy * X.y + qz * X.z) / w, v = (qx * Z.x + qy * Z.y + qz * Z.z) / d, k = (qx * Y.x + qy * Y.y + qz * Y.z) / m; return (Math.sqrt(u * u + v * v + k * k) - 1) * m; }; };
+export const rbox = (c, h, r) => (x, y, z) => { const a = Math.abs(x - c.x) - h.x + r, b = Math.abs(y - c.y) - h.y + r, d = Math.abs(z - c.z) - h.z + r; return Math.hypot(Math.max(a, 0), Math.max(b, 0), Math.max(d, 0)) + Math.min(Math.max(a, b, d), 0) - r; };
+export const grad = (f, x, y, z, e = .0012) => { const a = f(x + e, y, z) - f(x - e, y, z), b = f(x, y + e, z) - f(x, y - e, z), c = f(x, y, z + e) - f(x, y, z - e), l = Math.hypot(a, b, c) || 1; return [a / l, b / l, c / l]; };
+// 回傳 { p, n, ix }；遠離表面的方塊只取中心一次就跳過
+export function nets(f, lo, hi, h, pre) { // pre(i,j,k)：換到新的一小格（6³ 個取樣點）時先通知，讓距離場只算附近的零件
+  const nx = Math.ceil((hi.x - lo.x) / h) + 1, ny = Math.ceil((hi.y - lo.y) / h) + 1, nz = Math.ceil((hi.z - lo.z) / h) + 1, S = nx * ny, D = new Float32Array(S * nz), B = 6, rad = B * h * .87 + .012;
+  for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) { pre?.(i / B, j / B, k / B); const c = f(lo.x + (i + 2.5) * h, lo.y + (j + 2.5) * h, lo.z + (k + 2.5) * h), far = Math.abs(c) > rad; for (let kk = k; kk < Math.min(nz, k + B); kk++) for (let jj = j; jj < Math.min(ny, j + B); jj++) for (let ii = i; ii < Math.min(nx, i + B); ii++) D[ii + jj * nx + kk * S] = far ? c : f(lo.x + ii * h, lo.y + jj * h, lo.z + kk * h); }
+  const id = new Int32Array(S * nz).fill(-1), p = [], n = [], ix = []; const E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]], v = new Float32Array(8);
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const o = i + j * nx + k * S; let m = 0; for (let q = 0; q < 8; q++) { v[q] = D[o + (q & 1) + (q >> 1 & 1) * nx + (q >> 2) * S]; if (v[q] < 0) m |= 1 << q; } if (m === 0 || m === 255) continue; pre?.(i / B | 0, j / B | 0, k / B | 0); let x = 0, y = 0, z = 0, c = 0; for (const [a, b] of E) if ((m >> a & 1) !== (m >> b & 1)) { const t = v[a] / (v[a] - v[b]); x += lerp(a & 1, b & 1, t); y += lerp(a >> 1 & 1, b >> 1 & 1, t); z += lerp(a >> 2, b >> 2, t); c++; } x = lo.x + (i + x / c) * h; y = lo.y + (j + y / c) * h; z = lo.z + (k + z / c) * h; const d = f(x, y, z), g = grad(f, x, y, z); const s = Math.max(-h * .6, Math.min(h * .6, d)); x -= g[0] * s; y -= g[1] * s; z -= g[2] * s; const G = grad(f, x, y, z, Math.max(.0012, h * .75)); /* 取樣距離跟著網格走，細褶才不會變成碎洞 */ id[o] = p.length / 3; p.push(x, y, z); n.push(G[0], G[1], G[2]); }
+  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) { const o = i + j * nx + k * S, a = D[o] < 0; const Q = (e, A, B2) => { if (a === (D[o + e] < 0)) return; const q0 = id[o], q1 = id[o - A], q2 = id[o - A - B2], q3 = id[o - B2]; if (q0 < 0 || q1 < 0 || q2 < 0 || q3 < 0) return; a ? ix.push(q0, q1, q2, q0, q2, q3) : ix.push(q0, q2, q1, q0, q3, q2); }; Q(1, nx, S); Q(nx, S, 1); Q(S, 1, nx); }
+  return { p, n, ix };
+}
+// 沿法線往外走兩步看距離場有沒有被擋住：腋下、褶溝、帽簷下、褲管口變暗。0.35（全擋）～1
+export const occ = (f, x, y, z, nx, ny, nz) => { let a = 1; for (const [h, w] of [[.014, .30], [.042, .38]]) a -= w * sat((h - f(x + nx * h, y + ny * h, z + nz * h)) / h); return Math.max(.35, a); };
+export const toGeo = ({ p, n, ix }) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setIndex(ix); return g; };
